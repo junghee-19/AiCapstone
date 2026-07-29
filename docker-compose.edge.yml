@@ -17,5 +17,7 @@ services:
     volumes:
       - ./edge/weights:/app/weights
       - ./edge/captures:/app/captures
+      # 라벨링 원본은 검사 캡처와 분리하고 컨테이너 재시작 후에도 유지
+      - ./edge/label_captures:/app/label_captures
       - ./edge/demo_samples:/app/demo_samples
     restart: unless-stopped
