@@ -45,6 +45,7 @@ from fastapi.middleware.cors import CORSMiddleware
 from fastapi.staticfiles import StaticFiles
 
 from api.router import router as edge_router
+from api.dataset import router as dataset_router
 from api.sender import ServerSender, create_dummy_packet
 from capture.camera import CameraCapture
 from config.settings import settings
@@ -513,6 +514,7 @@ app.add_middleware(
 
 # 엣지 라우터 등록 (/edge/health, /edge/inspect/dummy 등)
 app.include_router(edge_router)
+app.include_router(dataset_router)
 
 # 터치스크린 라우터 등록 (/touch, /touch/events)
 from api.touchscreen import router as touchscreen_router

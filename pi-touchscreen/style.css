@@ -74,7 +74,7 @@ body[data-status="RESULT"] .screen-result { display: flex; }
   height: 100%;
   display: grid;
   grid-template-columns: 1.1fr 0.9fr;
-  grid-template-rows: minmax(0, 1fr) auto;
+  grid-template-rows: minmax(0, 1fr) auto auto;
   gap: 24px;
   align-items: stretch;
 }
@@ -164,6 +164,21 @@ body[data-edge="offline"] .connection-pill .dot { background: var(--fail); }
   font-size: clamp(30px, 6vw, 52px);
   font-weight: 900;
   box-shadow: 0 16px 34px rgba(34, 197, 94, 0.16);
+}
+
+.dataset-action {
+  grid-column: 1 / -1;
+  min-height: 54px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  border: 1px solid var(--ink-10);
+  border-radius: 8px;
+  background: var(--soft-blue);
+  color: var(--ink);
+  font-size: 20px;
+  font-weight: 800;
+  text-decoration: none;
 }
 
 .primary-action:active {

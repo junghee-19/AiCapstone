@@ -90,8 +90,8 @@ public class DatasetImageStorageService {
             return paths
                     .filter(Files::isRegularFile)
                     .filter(this::isSupportedImage)
+                    .sorted(Comparator.reverseOrder())
                     .map(this::toDtoFromPath)
-                    .sorted(Comparator.comparing(DatasetImageDto::getCreatedAt).reversed())
                     .toList();
         } catch (IOException e) {
             throw new RuntimeException("데이터셋 이미지 목록 조회 실패", e);

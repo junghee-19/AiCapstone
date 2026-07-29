@@ -1,13 +1,10 @@
 import { useMemo, useState } from 'react'
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
-import { Camera, CheckSquare, Download, ImageDown, RefreshCw, Square, Trash2 } from 'lucide-react'
+import { CheckSquare, Download, ImageDown, RefreshCw, Square, Trash2 } from 'lucide-react'
 import {
   deleteDatasetImage,
   downloadDatasetImagesArchive,
-  fetchEdgeDevices,
   fetchDatasetImages,
-  triggerDatasetCapture,
-  type EdgeDevice,
   type DatasetImage,
 } from '@/api/inspectionApi'
 
@@ -53,16 +50,7 @@ export default function DatasetImagesPage() {
   const [selectedKeys, setSelectedKeys] = useState<Set<string>>(() => new Set())
   const [fromDateTime, setFromDateTime] = useState('')
   const [toDateTime, setToDateTime] = useState('')
-  const [sortOrder, setSortOrder] = useState<'desc' | 'asc'>('desc')
-  const [captureCount, setCaptureCount] = useState(1)
-  const [captureInterval, setCaptureInterval] = useState(3)
-  const [captureMessage, setCaptureMessage] = useState('')
   const queryClient = useQueryClient()
-  const devicesQ = useQuery({
-    queryKey: ['edge-devices'],
-    queryFn: fetchEdgeDevices,
-    refetchInterval: 5_000,
-  })
   const imagesQ = useQuery({
     queryKey: ['dataset-images'],
     queryFn: fetchDatasetImages,
@@ -73,21 +61,14 @@ export default function DatasetImagesPage() {
   const filteredImages = useMemo(() => {
     const fromMs = fromDateTime ? new Date(fromDateTime).getTime() : null
     const toMs = toDateTime ? new Date(toDateTime).getTime() : null
-    return images
-      .filter((image) => {
-        const createdMs = new Date(image.createdAt).getTime()
-        if (Number.isNaN(createdMs)) return true
-        if (fromMs != null && createdMs < fromMs) return false
-        if (toMs != null && createdMs > toMs) return false
-        return true
-      })
-      .sort((a, b) => {
-        const aMs = new Date(a.createdAt).getTime()
-        const bMs = new Date(b.createdAt).getTime()
-        const delta = (Number.isNaN(aMs) ? 0 : aMs) - (Number.isNaN(bMs) ? 0 : bMs)
-        return sortOrder === 'asc' ? delta : -delta
-      })
-  }, [fromDateTime, images, sortOrder, toDateTime])
+    return images.filter((image) => {
+      const createdMs = new Date(image.createdAt).getTime()
+      if (Number.isNaN(createdMs)) return true
+      if (fromMs != null && createdMs < fromMs) return false
+      if (toMs != null && createdMs > toMs) return false
+      return true
+    })
+  }, [fromDateTime, images, toDateTime])
   const selectedImages = useMemo(
     () => filteredImages.filter((image) => selectedKeys.has(imageKey(image))),
     [filteredImages, selectedKeys]
@@ -111,23 +92,6 @@ export default function DatasetImagesPage() {
       downloadBlob(blob, `dataset-images-${new Date().toISOString().slice(0, 10)}.zip`)
     },
   })
-
-  const captureM = useMutation({
-    mutationFn: (deviceId: string) =>
-      triggerDatasetCapture(deviceId, captureCount, captureInterval),
-    onMutate: () => setCaptureMessage('촬영 명령을 전송하고 있습니다.'),
-    onSuccess: (_data, deviceId) => {
-      setCaptureMessage(
-        `${deviceId}에서 ${captureCount}장 촬영을 시작했습니다. 촬영이 끝나면 목록에 자동으로 표시됩니다.`
-      )
-      const delay = Math.max(3_000, captureCount * captureInterval * 1000 + 3_000)
-      window.setTimeout(() => imagesQ.refetch(), delay)
-    },
-    onError: () => setCaptureMessage('촬영 요청에 실패했습니다. 디바이스 연결 상태를 확인해 주세요.'),
-  })
-
-  const devices: EdgeDevice[] = devicesQ.data ?? []
-  const connectedDevices = devices.filter((device) => device.connected)
 
   const toggleOne = (key: string) => {
     setSelectedKeys((prev) => {
@@ -215,60 +179,6 @@ export default function DatasetImagesPage() {
         </div>
       </div>
 
-      <section className="rounded-xl border border-Black-10% bg-white p-5">
-        <div className="mb-4 flex items-center gap-2 text-Black-100%">
-          <Camera size={17} />
-          <div>
-            <h3 className="text-sm font-semibold">라벨링 이미지 촬영</h3>
-            <p className="mt-0.5 text-xs text-Black-40%">
-              라즈베리파이 웹캠으로 촬영하고 검사 이미지와 분리된 서버 저장소에 보관합니다.
-            </p>
-          </div>
-        </div>
-        <div className="flex flex-wrap items-end gap-3">
-          <label className="flex flex-col gap-1">
-            <span className="text-[11px] font-semibold text-Black-40%">촬영 장수</span>
-            <input
-              type="number"
-              min={1}
-              max={200}
-              value={captureCount}
-              onChange={(e) => setCaptureCount(Math.max(1, Math.min(200, Number(e.target.value) || 1)))}
-              className="h-9 w-24 rounded-md border border-Black-10% bg-white px-2 text-xs text-Black-100% outline-none focus:border-indigo-500"
-            />
-          </label>
-          <label className="flex flex-col gap-1">
-            <span className="text-[11px] font-semibold text-Black-40%">촬영 간격(초)</span>
-            <input
-              type="number"
-              min={0.1}
-              max={60}
-              step={0.1}
-              value={captureInterval}
-              onChange={(e) => setCaptureInterval(Math.max(0.1, Math.min(60, Number(e.target.value) || 0.1)))}
-              className="h-9 w-24 rounded-md border border-Black-10% bg-white px-2 text-xs text-Black-100% outline-none focus:border-indigo-500"
-            />
-          </label>
-          {connectedDevices.map((device) => (
-            <button
-              key={device.deviceId}
-              onClick={() => captureM.mutate(device.deviceId)}
-              disabled={captureM.isPending}
-              className="inline-flex h-9 items-center gap-2 rounded-md bg-Black-100% px-4 text-xs font-semibold text-white transition-opacity hover:opacity-85 disabled:cursor-not-allowed disabled:opacity-45"
-            >
-              <Camera size={14} />
-              {device.deviceId} 촬영
-            </button>
-          ))}
-          {!devicesQ.isLoading && connectedDevices.length === 0 && (
-            <span className="pb-2 text-xs font-medium text-red-600">
-              연결된 라즈베리파이 디바이스가 없습니다.
-            </span>
-          )}
-        </div>
-        {captureMessage && <p className="mt-3 text-xs text-Black-60%">{captureMessage}</p>}
-      </section>
-
       <section className="rounded-xl border border-gray-800 bg-gray-900">
         <div className="flex flex-col gap-4 border-b border-gray-800 px-5 py-4 xl:flex-row xl:items-center xl:justify-between">
           <div className="flex items-center gap-2 text-gray-200">
@@ -301,17 +211,6 @@ export default function DatasetImagesPage() {
             >
               필터 초기화
             </button>
-            <label className="flex flex-col gap-1">
-              <span className="text-[11px] font-semibold text-gray-500">날짜 정렬</span>
-              <select
-                value={sortOrder}
-                onChange={(e) => setSortOrder(e.target.value as 'desc' | 'asc')}
-                className="h-9 rounded-md border border-gray-700 bg-gray-950 px-2 text-xs text-gray-200 outline-none focus:border-indigo-500"
-              >
-                <option value="desc">최신순</option>
-                <option value="asc">오래된순</option>
-              </select>
-            </label>
             <span className="pb-2 text-xs text-gray-500">
               전체 {images.length}장 · 조회 {filteredImages.length}장 · 선택 {selectedImages.length}장
             </span>

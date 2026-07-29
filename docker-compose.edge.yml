@@ -9,6 +9,7 @@ services:
         required: false
     environment:
       TZ: Asia/Seoul
+      LABEL_CAPTURE_DIR: /data/label-captures
     ports:
       - "${EDGE_API_PORT:-8000}:8000"
     devices:
@@ -17,7 +18,7 @@ services:
     volumes:
       - ./edge/weights:/app/weights
       - ./edge/captures:/app/captures
-      # 라벨링 원본은 검사 캡처와 분리하고 컨테이너 재시작 후에도 유지
-      - ./edge/label_captures:/app/label_captures
+      # 컨테이너가 아닌 라즈베리파이 호스트의 실제 디렉터리에 영구 저장
+      - "${LABEL_CAPTURE_HOST_DIR:-./edge/label_captures}:/data/label-captures"
       - ./edge/demo_samples:/app/demo_samples
     restart: unless-stopped

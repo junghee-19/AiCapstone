@@ -40,6 +40,15 @@ async def serve_index() -> FileResponse:
     )
 
 
+@router.get("/dataset", summary="라벨링 이미지 촬영·다운로드 화면")
+async def serve_dataset() -> FileResponse:
+    return FileResponse(
+        str(_STATIC_DIR / "dataset.html"),
+        media_type="text/html",
+        headers={"Cache-Control": "no-store, no-cache, must-revalidate, max-age=0"},
+    )
+
+
 @router.post("/dismiss", summary="결과 화면 닫고 라이브 화면으로 복귀")
 async def dismiss_result() -> dict:
     """터치스크린에서 RESULT 화면을 탭하면 호출 — IDLE 로 전환해 라이브 카메라 표시."""

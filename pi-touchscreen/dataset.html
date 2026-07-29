@@ -1,0 +1,48 @@
+<!doctype html>
+<html lang="ko">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <title>라벨링 이미지 촬영</title>
+  <link rel="stylesheet" href="/touch/static/dataset.css?v=20260729-edge-local" />
+</head>
+<body>
+  <header>
+    <a href="/touch/">← 검사 화면</a>
+    <div>
+      <h1>라벨링 이미지 촬영</h1>
+      <p>사진은 라즈베리파이 로컬 저장소에 보관됩니다.</p>
+    </div>
+  </header>
+
+  <main>
+    <section class="panel controls">
+      <label>촬영 장수<input id="capture-count" type="number" min="1" max="200" value="1" /></label>
+      <label>간격(초)<input id="capture-interval" type="number" min="0.1" max="60" step="0.1" value="3" /></label>
+      <button id="capture" class="primary">촬영 시작</button>
+      <span id="capture-status"></span>
+    </section>
+
+    <section class="panel">
+      <div class="toolbar">
+        <label>시작일<input id="from-date" type="datetime-local" /></label>
+        <label>종료일<input id="to-date" type="datetime-local" /></label>
+        <label>정렬
+          <select id="sort-order"><option value="desc">최신순</option><option value="asc">오래된순</option></select>
+        </label>
+        <button id="refresh">조회</button>
+        <button id="select-all">전체 선택</button>
+        <button id="download-selected" class="primary" disabled>선택 다운로드</button>
+      </div>
+      <p id="summary">이미지를 불러오는 중...</p>
+      <div class="table-wrap">
+        <table>
+          <thead><tr><th></th><th>파일명</th><th>촬영 시각</th><th>크기</th><th>다운로드</th></tr></thead>
+          <tbody id="image-list"></tbody>
+        </table>
+      </div>
+    </section>
+  </main>
+  <script src="/touch/static/dataset.js?v=20260729-edge-local"></script>
+</body>
+</html>
