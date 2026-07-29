@@ -1,6 +1,7 @@
 (() => {
   const $ = (id) => document.getElementById(id)
   const list = $('image-list')
+  const preview = $('camera-preview')
   const selected = new Set()
   let images = []
 
@@ -43,6 +44,18 @@
     $('summary').textContent = `조회 ${images.length}장 · 선택 ${selected.size}장`
     $('download-selected').disabled = selected.size === 0
   }
+
+  const reconnectPreview = () => {
+    preview.src = `/edge/camera/stream?ts=${Date.now()}`
+  }
+
+  preview.addEventListener('error', () => {
+    $('capture-status').textContent = '실시간 화면 연결이 끊겼습니다. 다시 연결을 눌러 주세요.'
+  })
+  preview.addEventListener('load', () => {
+    if (!$('capture').disabled) $('capture-status').textContent = '화면을 확인한 뒤 촬영해 주세요.'
+  })
+  $('reconnect-preview').addEventListener('click', reconnectPreview)
 
   $('capture').addEventListener('click', async () => {
     const count = Math.max(1, Math.min(200, Number($('capture-count').value) || 1))

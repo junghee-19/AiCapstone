@@ -16,11 +16,19 @@
   </header>
 
   <main>
-    <section class="panel controls">
-      <label>촬영 장수<input id="capture-count" type="number" min="1" max="200" value="1" /></label>
-      <label>간격(초)<input id="capture-interval" type="number" min="0.1" max="60" step="0.1" value="3" /></label>
-      <button id="capture" class="primary">촬영 시작</button>
-      <span id="capture-status"></span>
+    <section class="capture-workspace">
+      <div class="preview-panel">
+        <img id="camera-preview" src="/edge/camera/stream" alt="웹캠 실시간 화면" />
+        <div class="live-badge"><span></span> LIVE</div>
+        <button id="reconnect-preview" class="preview-reconnect" type="button">화면 다시 연결</button>
+      </div>
+      <div class="panel controls">
+        <h2>촬영 설정</h2>
+        <label>촬영 장수<input id="capture-count" type="number" min="1" max="200" value="1" /></label>
+        <label>간격(초)<input id="capture-interval" type="number" min="0.1" max="60" step="0.1" value="3" /></label>
+        <button id="capture" class="primary">촬영 시작</button>
+        <span id="capture-status">화면을 확인한 뒤 촬영해 주세요.</span>
+      </div>
     </section>
 
     <section class="panel">
