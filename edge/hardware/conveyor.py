@@ -18,9 +18,10 @@ class ConveyorController:
     def __init__(self) -> None:
         try:
             from gpiozero import Button, DigitalOutputDevice, PWMOutputDevice
+            from gpiozero.pins.lgpio import LGPIOFactory
         except ImportError as exc:
             raise RuntimeError(
-                "gpiozero가 설치되지 않아 컨베이어를 초기화할 수 없습니다."
+                "gpiozero 또는 lgpio가 설치되지 않아 컨베이어를 초기화할 수 없습니다."
             ) from exc
 
         self._lock = threading.RLock()
@@ -28,18 +29,31 @@ class ConveyorController:
         self._cancelled = threading.Event()
         self._closed = False
         self._motor_running = False
+        # Docker에서는 gpiozero가 /proc의 Pi 보드 정보를 자동 판별하지 못할 수 있다.
+        # Compose가 실제 GPIO chip을 /dev/gpiochip0으로 매핑하므로 factory를 명시한다.
+        self._pin_factory = LGPIOFactory(chip=0)
 
-        self._in3 = DigitalOutputDevice(settings.CONVEYOR_IN3_PIN, initial_value=False)
-        self._in4 = DigitalOutputDevice(settings.CONVEYOR_IN4_PIN, initial_value=False)
+        self._in3 = DigitalOutputDevice(
+            settings.CONVEYOR_IN3_PIN,
+            initial_value=False,
+            pin_factory=self._pin_factory,
+        )
+        self._in4 = DigitalOutputDevice(
+            settings.CONVEYOR_IN4_PIN,
+            initial_value=False,
+            pin_factory=self._pin_factory,
+        )
         self._enb = PWMOutputDevice(
             settings.CONVEYOR_ENB_PIN,
             frequency=settings.CONVEYOR_PWM_FREQUENCY,
             initial_value=0,
+            pin_factory=self._pin_factory,
         )
         self._sensor = Button(
             settings.CONVEYOR_SENSOR_PIN,
             pull_up=True,
             bounce_time=settings.CONVEYOR_SENSOR_BOUNCE_SEC,
+            pin_factory=self._pin_factory,
         )
         self._sensor.when_pressed = self._object_detected
         self._sensor.when_released = self._object_cleared
@@ -154,6 +168,7 @@ class ConveyorController:
         self._enb.close()
         self._in3.close()
         self._in4.close()
+        self._pin_factory.close()
         logger.info("[컨베이어] GPIO 자원 해제 완료")
 
 
