@@ -565,6 +565,126 @@ class CameraFocusBody(BaseModel):
     value: int = Field(default=30, ge=0, le=255, description="수동 초점 값 (0~255)")
 
 
+def _fiducial_payload(item: Any) -> Optional[dict[str, Any]]:
+    """Convert a detected fiducial into an API-friendly coordinate payload."""
+    if item is None:
+        return None
+    return {
+        "className": item.defect_type,
+        "confidence": float(item.confidence),
+        "centerX": float(item.center_x),
+        "centerY": float(item.center_y),
+        "bbox": {
+            "x": float(item.bbox.x),
+            "y": float(item.bbox.y),
+            "width": float(item.bbox.width),
+            "height": float(item.bbox.height),
+        },
+    }
+
+
+def _align_uploaded_frame(frame: np.ndarray) -> dict[str, Any]:
+    """Run Stage 1 detection and reference alignment without invoking Stage 2."""
+    import main as main_mod
+    from inference.alignment import align_image_to_reference_by_fiducials, compute_alignment
+
+    stage1 = getattr(main_mod, "_stage1_detector")()
+    if stage1 is None:
+        raise RuntimeError("Stage 1 YOLO detector is not loaded.")
+
+    fiducials, inference_ms = stage1.detect_fiducials(frame)
+    alignment = compute_alignment(fiducials)
+    measured_angle = float(alignment.angle_error_deg)
+
+    if alignment.fiducial1 is None or alignment.fiducial2 is None:
+        raise ValueError(f"Two fiducials are required for alignment (detected={len(fiducials)}).")
+    if not alignment.is_aligned:
+        raise ValueError(
+            "The detected angle exceeds the configured alignment limit "
+            f"({measured_angle:.2f} deg > {settings.MAX_DESKEW_ANGLE_DEG:.2f} deg)."
+        )
+
+    source_fiducials = [
+        _fiducial_payload(alignment.fiducial1),
+        _fiducial_payload(alignment.fiducial2),
+    ]
+    aligned_frame, aligned_result, matrix = align_image_to_reference_by_fiducials(
+        frame,
+        alignment,
+        ref_f1=(settings.ALIGN_REF_FIDUCIAL1_X, settings.ALIGN_REF_FIDUCIAL1_Y),
+        ref_f2=(settings.ALIGN_REF_FIDUCIAL2_X, settings.ALIGN_REF_FIDUCIAL2_Y),
+        out_size=(settings.ALIGN_OUTPUT_WIDTH, settings.ALIGN_OUTPUT_HEIGHT),
+    )
+    return {
+        "frame": aligned_frame,
+        "inferenceTimeMs": int(inference_ms),
+        "measuredAngleErrorDeg": measured_angle,
+        "sourceFiducials": source_fiducials,
+        "alignedFiducials": [
+            _fiducial_payload(aligned_result.fiducial1),
+            _fiducial_payload(aligned_result.fiducial2),
+        ],
+        "transformMatrix": matrix.tolist(),
+    }
+
+
+def _run_stage2_uploaded_frame(frame: np.ndarray) -> dict[str, Any]:
+    """Run only the configured Stage 2 detector on an already aligned image."""
+    import main as main_mod
+
+    stage2 = getattr(main_mod, "_stage2_detector")()
+    if stage2 is None:
+        raise RuntimeError("Stage 2 YOLO detector is not loaded.")
+
+    detections, inference_ms = stage2.detect_defects(frame)
+    configured_defect_classes = settings.defect_class_set()
+    defect_indexes = {
+        index
+        for index, item in enumerate(detections)
+        if settings.FAIL_ON_ANY_YOLO_DETECTION
+        or item.defect_type.strip().lower() in configured_defect_classes
+    }
+
+    annotated = frame.copy()
+    payloads: list[dict[str, Any]] = []
+    height, width = annotated.shape[:2]
+    for index, item in enumerate(detections):
+        is_defect = index in defect_indexes
+        payload = _fiducial_payload(item)
+        if payload is None:
+            continue
+        payload["isDefect"] = is_defect
+        payloads.append(payload)
+
+        x1 = max(0, min(width - 1, int(round(item.bbox.x))))
+        y1 = max(0, min(height - 1, int(round(item.bbox.y))))
+        x2 = max(x1, min(width - 1, int(round(item.bbox.x + item.bbox.width))))
+        y2 = max(y1, min(height - 1, int(round(item.bbox.y + item.bbox.height))))
+        color = (0, 0, 255) if is_defect else (0, 190, 70)
+        cv2.rectangle(annotated, (x1, y1), (x2, y2), color, 3)
+        label = f"{item.defect_type} {float(item.confidence):.2f}"
+        label_y = max(24, y1 - 8)
+        cv2.putText(
+            annotated,
+            label,
+            (x1, label_y),
+            cv2.FONT_HERSHEY_SIMPLEX,
+            0.65,
+            color,
+            2,
+            cv2.LINE_AA,
+        )
+
+    return {
+        "frame": annotated,
+        "inferenceTimeMs": int(inference_ms),
+        "judgement": "FAIL" if defect_indexes else "PASS",
+        "detectionCount": len(payloads),
+        "defectCount": len(defect_indexes),
+        "detections": payloads,
+    }
+
+
 @router.get("/camera/focus", summary="카메라 초점 상태 조회")
 async def get_camera_focus() -> dict[str, Any]:
     try:
@@ -597,6 +717,123 @@ async def set_camera_focus(body: CameraFocusBody) -> dict[str, Any]:
         raise
     except Exception as e:
         raise HTTPException(status_code=500, detail=f"초점 설정 실패: {e}") from e
+
+
+@router.post("/align/upload", summary="Stage 1 피듀셜 정렬 이미지 추출")
+async def align_uploaded_file(
+    image: UploadFile = File(..., description="정렬할 이미지 파일 (.jpg/.jpeg/.png/.bmp/.webp)"),
+) -> dict[str, Any]:
+    """
+    업로드 이미지를 Stage 1 피듀셜 모델로만 처리하고 좌표 정합된 이미지를 저장한다.
+
+    Stage 2 결함 검출, 검사 결과 판정, GPIO 알림 및 중앙 서버 전송은 수행하지 않는다.
+    """
+    filename = image.filename or "upload.jpg"
+    suffix = Path(filename).suffix.lower()
+    if suffix not in _IMAGE_SUFFIX:
+        raise HTTPException(status_code=400, detail="지원하지 않는 이미지 형식입니다.")
+
+    raw = await image.read()
+    if not raw:
+        raise HTTPException(status_code=400, detail="업로드된 파일이 비어 있습니다.")
+
+    frame = cv2.imdecode(np.frombuffer(raw, dtype=np.uint8), cv2.IMREAD_COLOR)
+    if frame is None:
+        raise HTTPException(status_code=400, detail="이미지를 디코딩할 수 없습니다.")
+
+    stem = re.sub(r"[^A-Za-z0-9._-]", "_", Path(filename).stem)[:40] or "upload"
+    ts = datetime.now().strftime("%Y%m%d_%H%M%S_%f")
+    save_name = f"{ts}_{stem}{suffix}"
+    aligned_name = f"{ts}_{stem}_aligned{suffix}"
+    _CAPTURES_DIR.mkdir(parents=True, exist_ok=True)
+    save_path = _CAPTURES_DIR / save_name
+    aligned_path = _CAPTURES_DIR / aligned_name
+    save_path.write_bytes(raw)
+
+    try:
+        result = await asyncio.to_thread(_align_uploaded_frame, frame)
+    except ValueError as e:
+        raise HTTPException(status_code=422, detail=str(e)) from e
+    except RuntimeError as e:
+        raise HTTPException(status_code=503, detail=str(e)) from e
+    except Exception as e:
+        logger.exception("[Stage1 alignment] failed: %s", e)
+        raise HTTPException(status_code=500, detail=f"Stage 1 alignment failed: {e}") from e
+
+    aligned_frame = result.pop("frame")
+    write_params = [cv2.IMWRITE_JPEG_QUALITY, 95] if suffix in {".jpg", ".jpeg"} else []
+    if not cv2.imwrite(str(aligned_path), aligned_frame, write_params):
+        raise HTTPException(status_code=500, detail="정렬 이미지를 저장하지 못했습니다.")
+
+    return {
+        "message": "Stage 1 피듀셜 정렬이 완료되었습니다.",
+        "stage2Executed": False,
+        "originalImagePath": save_name,
+        "originalImageUrl": f"/captures/{save_name}",
+        "alignedImagePath": aligned_name,
+        "alignedImageUrl": f"/captures/{aligned_name}",
+        "alignedImageWidth": int(aligned_frame.shape[1]),
+        "alignedImageHeight": int(aligned_frame.shape[0]),
+        **result,
+    }
+
+
+@router.post("/stage2/upload", summary="정렬 이미지 Stage 2 결함 탐지")
+async def stage2_uploaded_file(
+    image: UploadFile = File(..., description="Stage 1에서 정렬된 이미지 (.jpg/.jpeg/.png/.bmp/.webp)"),
+) -> dict[str, Any]:
+    """
+    이미 정렬된 이미지를 업로드하여 Stage 2 모델만 실행하고 탐지 결과 이미지를 저장한다.
+
+    Stage 1 정렬, GPIO 알림 및 중앙 서버 전송은 수행하지 않는다.
+    """
+    filename = image.filename or "aligned.jpg"
+    suffix = Path(filename).suffix.lower()
+    if suffix not in _IMAGE_SUFFIX:
+        raise HTTPException(status_code=400, detail="지원하지 않는 이미지 형식입니다.")
+
+    raw = await image.read()
+    if not raw:
+        raise HTTPException(status_code=400, detail="업로드된 파일이 비어 있습니다.")
+
+    frame = cv2.imdecode(np.frombuffer(raw, dtype=np.uint8), cv2.IMREAD_COLOR)
+    if frame is None:
+        raise HTTPException(status_code=400, detail="이미지를 디코딩할 수 없습니다.")
+
+    stem = re.sub(r"[^A-Za-z0-9._-]", "_", Path(filename).stem)[:40] or "aligned"
+    ts = datetime.now().strftime("%Y%m%d_%H%M%S_%f")
+    source_name = f"{ts}_{stem}{suffix}"
+    result_name = f"{ts}_{stem}_stage2{suffix}"
+    _CAPTURES_DIR.mkdir(parents=True, exist_ok=True)
+    source_path = _CAPTURES_DIR / source_name
+    result_path = _CAPTURES_DIR / result_name
+    source_path.write_bytes(raw)
+
+    try:
+        result = await asyncio.to_thread(_run_stage2_uploaded_frame, frame)
+    except RuntimeError as e:
+        raise HTTPException(status_code=503, detail=str(e)) from e
+    except Exception as e:
+        logger.exception("[Stage2 upload] failed: %s", e)
+        raise HTTPException(status_code=500, detail=f"Stage 2 inference failed: {e}") from e
+
+    annotated_frame = result.pop("frame")
+    write_params = [cv2.IMWRITE_JPEG_QUALITY, 95] if suffix in {".jpg", ".jpeg"} else []
+    if not cv2.imwrite(str(result_path), annotated_frame, write_params):
+        raise HTTPException(status_code=500, detail="Stage 2 결과 이미지를 저장하지 못했습니다.")
+
+    return {
+        "message": "Stage 2 결함 탐지가 완료되었습니다.",
+        "stage1Executed": False,
+        "stage2Executed": True,
+        "sourceImagePath": source_name,
+        "sourceImageUrl": f"/captures/{source_name}",
+        "resultImagePath": result_name,
+        "resultImageUrl": f"/captures/{result_name}",
+        "imageWidth": int(annotated_frame.shape[1]),
+        "imageHeight": int(annotated_frame.shape[0]),
+        **result,
+    }
 
 
 @router.post("/inspect/upload", summary="이미지 업로드 후 검사 (캡처 생략)")
