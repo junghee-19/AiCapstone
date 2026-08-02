@@ -346,21 +346,18 @@ async def get_status() -> dict[str, Any]:
         "pipeline": {
             "stage2_source_mode": settings.STAGE2_SOURCE_MODE,
             "auto_inspection_enabled": settings.AUTO_INSPECTION_ENABLED,
-            "auto_inspection_idle_poll_sec": settings.AUTO_INSPECTION_IDLE_POLL_SEC,
+            "auto_trigger_mode": "gpio_sensor",
             "auto_result_display_sec": settings.AUTO_RESULT_DISPLAY_SEC,
             "auto_capture_cooldown_sec": settings.AUTO_CAPTURE_COOLDOWN_SEC,
-            "auto_capture_hold_sec": settings.AUTO_CAPTURE_HOLD_SEC,
-            "pcb_capture_min_fiducials": settings.PCB_CAPTURE_MIN_FIDUCIALS,
-            "pcb_capture_center": {
-                "x_ratio": settings.PCB_CAPTURE_CENTER_X_RATIO,
-                "y_ratio": settings.PCB_CAPTURE_CENTER_Y_RATIO,
+            "conveyor": {
+                "in3_pin": settings.CONVEYOR_IN3_PIN,
+                "in4_pin": settings.CONVEYOR_IN4_PIN,
+                "enb_pin": settings.CONVEYOR_ENB_PIN,
+                "sensor_pin": settings.CONVEYOR_SENSOR_PIN,
+                "speed": settings.CONVEYOR_SPEED,
+                "correction_speed": settings.CONVEYOR_CORRECTION_SPEED,
+                "correction_time_sec": settings.CONVEYOR_CORRECTION_TIME_SEC,
             },
-            "pcb_capture_tolerance": {
-                "x_ratio": settings.PCB_CAPTURE_TOLERANCE_X_RATIO,
-                "y_ratio": settings.PCB_CAPTURE_TOLERANCE_Y_RATIO,
-            },
-            "pcb_capture_expected_span_ratio": settings.PCB_CAPTURE_EXPECTED_SPAN_RATIO,
-            "pcb_capture_expected_angle_deg": settings.PCB_CAPTURE_EXPECTED_ANGLE_DEG,
             "pcb_guide_box": {
                 "width_ratio": settings.PCB_GUIDE_BOX_WIDTH_RATIO,
                 "height_ratio": settings.PCB_GUIDE_BOX_HEIGHT_RATIO,
@@ -1141,31 +1138,32 @@ async def demo_force_pass() -> dict[str, Any]:
     }
 
 
-@router.post("/inspect/auto/start", summary="[시연용] 자동 연속 검사 시작")
+@router.post("/inspect/auto/start", summary="센서 기반 자동 검사 시작")
 async def auto_inspect_start(
     interval: float = 5.0,
     background_tasks: BackgroundTasks = None,
 ) -> dict[str, str]:
     """
-    시연용: 일정 간격으로 자동 반복 검사를 시작합니다.
-    기판을 올려놓으면 자동으로 검사 → 결과 전송이 반복됩니다.
+    컨베이어를 구동하고 GPIO 센서가 PCB를 감지할 때마다 자동 검사합니다.
 
     Args:
-        interval: 검사 간격 (초, 기본값 5초)
+        interval: 검사 완료 후 다음 이송까지의 최소 대기 시간(초)
     """
     before = auto_status()
     try:
         status = await start_auto_inspection(interval)
     except ValueError as e:
         raise HTTPException(status_code=400, detail=str(e)) from e
+    except RuntimeError as e:
+        raise HTTPException(status_code=503, detail=str(e)) from e
     if not status.get("enabled", True):
         return {"message": "자동 검사는 현재 임시 비활성화 상태입니다. 수동 검사만 사용할 수 있습니다."}
     if before["running"]:
         return {"message": f"자동 검사가 이미 실행 중입니다. (간격: {status['interval_seconds']}초)"}
-    return {"message": f"✅ 자동 검사 시작 (간격: {interval}초) — /edge/inspect/auto/stop 으로 중지"}
+    return {"message": "✅ 센서 기반 자동 검사 시작 — /edge/inspect/auto/stop 으로 중지"}
 
 
-@router.post("/inspect/auto/stop", summary="[시연용] 자동 연속 검사 중지")
+@router.post("/inspect/auto/stop", summary="센서 기반 자동 검사 중지")
 async def auto_inspect_stop() -> dict[str, str]:
     """자동 반복 검사를 중지합니다."""
     logger.info("[시연] 자동 연속 검사 중지 요청")

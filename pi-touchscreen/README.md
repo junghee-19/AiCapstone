@@ -18,9 +18,9 @@ pi-touchscreen/
 3. `app.js` 가 `EventSource('/touch/events')` 로 상태(SSE) 구독
 4. HOME 화면에서 로컬 서버 상태와 중앙 서버 URL 확인
 5. `수동 촬영` 터치 → `/edge/inspect/trigger`를 호출해 즉시 한 번 촬영·검사
-6. `자동 검사 시작` 터치 → `/edge/inspect/auto/start` 호출
-7. 자동 검사 실행 중에는 LIVE 화면과 `검사 중지` 버튼 표시
-8. PCB가 촬영 영역에 들어오면 BUSY 화면, 검사 완료 → RESULT 화면
+6. `자동 검사 시작` 터치 → `/edge/inspect/auto/start` 호출 후 컨베이어 구동
+7. E18-D80NK 센서가 PCB를 감지하면 컨베이어 즉시 정지 및 설정값만큼 위치 보정
+8. 위치 보정 후 한 프레임을 촬영해 피듀셜 정렬 → 부품·결함 탐지, BUSY 후 RESULT 표시
 9. RESULT 화면은 카운트다운 후 자동으로 이전 검사 모드 화면에 복귀
 10. 자동 검사 복귀 후 촬영 쿨타임 동안 좌측 상단 배지를 `대기중...`으로 표시
 11. `검사 중지` 터치 → `/edge/inspect/auto/stop` 호출 후 HOME 복귀

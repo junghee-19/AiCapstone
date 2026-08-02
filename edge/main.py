@@ -476,6 +476,8 @@ async def lifespan(app: FastAPI):
     # ── 종료 시 자원 정리 ─────────────────────────────────────────────────────
     logger.info("[종료] 자원 해제 시작...")
     await stop_auto_inspection()
+    from hardware.conveyor import close_conveyor_controller
+    close_conveyor_controller()
     if ws_stop_event is not None:
         ws_stop_event.set()
     if ws_task is not None and not ws_task.done():
@@ -1093,16 +1095,18 @@ def _build_packet(
     )
 
 
-def run_inspection_pipeline_when_pcb_present() -> Optional[InspectionPacket]:
+def run_sensor_triggered_inspection_pipeline() -> Optional[InspectionPacket]:
     """
-    자동 검사 전용:
-    라이브 프레임에서 PCB(피듀셜 2개)가 보일 때만 이미지를 저장하고 본검사를 실행한다.
+    센서 기반 자동 검사 전용.
+
+    컨베이어 정지와 위치 보정이 끝난 뒤 단 한 프레임을 촬영하고,
+    피듀셜 탐지·정렬을 거쳐 부품 및 결함 탐지를 실행한다.
 
     Returns:
         실제 검사까지 수행했으면 InspectionPacket, PCB 미검출로 건너뛰었으면 None.
     """
     if camera is None:
-        logger.debug("[자동검사] 카메라가 없어 PCB 감지를 건너뜁니다.")
+        logger.warning("[자동검사] 카메라가 없어 센서 트리거 촬영을 건너뜁니다.")
         return None
 
     has_models = (
@@ -1111,26 +1115,21 @@ def run_inspection_pipeline_when_pcb_present() -> Optional[InspectionPacket]:
         else detector is not None
     )
     if not has_models:
-        logger.warning("[자동검사] YOLO 모델이 로드되지 않아 PCB 감지를 건너뜁니다.")
+        logger.warning("[자동검사] YOLO 모델이 로드되지 않아 촬영을 건너뜁니다.")
         return None
 
     pipeline_start = time.perf_counter()
     frame = camera.capture()
     stage1 = _stage1_detector()
     if stage1 is None:
-        logger.warning("[자동검사] Stage 1 YOLO 모델이 로드되지 않아 PCB 감지를 건너뜁니다.")
+        logger.warning("[자동검사] Stage 1 YOLO 모델이 로드되지 않아 검사를 건너뜁니다.")
         return None
     fiducials, fiducial_ms = stage1.detect_fiducials(frame)
     alignment = compute_alignment(fiducials)
 
-    gate_ok, gate_reason = _pcb_capture_gate(frame, alignment)
-    if not gate_ok:
-        logger.debug("[자동검사] PCB 촬영 대기 — %s", gate_reason)
-        return None
-
     image_path = _save_frame(frame)
 
-    logger.info("[자동검사] PCB 촬영 영역 진입 감지 (%s) — 본검사 시작", gate_reason)
+    logger.info("[자동검사] 센서 트리거 촬영 완료 — 피듀셜 정렬 및 본검사 시작")
     return _run_production_vision_pipeline(
         frame,
         image_path,

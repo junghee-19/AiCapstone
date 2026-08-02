@@ -1,0 +1,184 @@
+"""L298N conveyor and active-low E18-D80NK sensor control."""
+
+from __future__ import annotations
+
+import logging
+import threading
+import time
+from typing import Optional
+
+from config.settings import settings
+
+logger = logging.getLogger(__name__)
+
+
+class ConveyorController:
+    """Drive one PCB to the sensor and apply the calibrated position correction."""
+
+    def __init__(self) -> None:
+        try:
+            from gpiozero import Button, DigitalOutputDevice, PWMOutputDevice
+        except ImportError as exc:
+            raise RuntimeError(
+                "gpiozero가 설치되지 않아 컨베이어를 초기화할 수 없습니다."
+            ) from exc
+
+        self._lock = threading.RLock()
+        self._detected = threading.Event()
+        self._cancelled = threading.Event()
+        self._closed = False
+        self._motor_running = False
+
+        self._in3 = DigitalOutputDevice(settings.CONVEYOR_IN3_PIN, initial_value=False)
+        self._in4 = DigitalOutputDevice(settings.CONVEYOR_IN4_PIN, initial_value=False)
+        self._enb = PWMOutputDevice(
+            settings.CONVEYOR_ENB_PIN,
+            frequency=settings.CONVEYOR_PWM_FREQUENCY,
+            initial_value=0,
+        )
+        self._sensor = Button(
+            settings.CONVEYOR_SENSOR_PIN,
+            pull_up=True,
+            bounce_time=settings.CONVEYOR_SENSOR_BOUNCE_SEC,
+        )
+        self._sensor.when_pressed = self._object_detected
+        self._sensor.when_released = self._object_cleared
+
+        logger.info(
+            "[컨베이어] GPIO 초기화 — IN3=%d, IN4=%d, ENB=%d, SENSOR=%d",
+            settings.CONVEYOR_IN3_PIN,
+            settings.CONVEYOR_IN4_PIN,
+            settings.CONVEYOR_ENB_PIN,
+            settings.CONVEYOR_SENSOR_PIN,
+        )
+
+    @property
+    def sensor_pressed(self) -> bool:
+        return bool(self._sensor.is_pressed)
+
+    @property
+    def motor_running(self) -> bool:
+        return self._motor_running
+
+    def _motor_off(self) -> None:
+        self._enb.value = 0
+        self._in3.off()
+        self._in4.off()
+        self._motor_running = False
+
+    def stop(self, reason: str = "") -> None:
+        with self._lock:
+            self._motor_off()
+        logger.info("[컨베이어] 정지%s", f" — {reason}" if reason else "")
+
+    def cancel_cycle(self) -> None:
+        """Interrupt a sensor wait and leave every motor output low."""
+        self._cancelled.set()
+        self._detected.set()
+        self.stop("자동 검사 중지")
+
+    def _object_detected(self) -> None:
+        logger.info("[컨베이어] 센서 물체 감지")
+        # Callback context에서 먼저 모터를 끈 뒤 대기 중인 검사 루프를 깨운다.
+        self.stop("IR 센서 물체 감지")
+        self._detected.set()
+
+    def _object_cleared(self) -> None:
+        logger.info("[컨베이어] 센서 물체 해제")
+
+    def _start(self) -> None:
+        if not 0.0 <= settings.CONVEYOR_SPEED <= 1.0:
+            raise RuntimeError("CONVEYOR_SPEED는 0.0~1.0 범위여야 합니다.")
+        if self.sensor_pressed:
+            self.stop("시작 전 센서에 물체가 감지됨")
+            raise RuntimeError("센서 위치에 PCB가 남아 있어 컨베이어를 시작할 수 없습니다.")
+
+        with self._lock:
+            # 사용자가 제공한 진행 방향: IN3=HIGH, IN4=LOW
+            self._in3.on()
+            self._in4.off()
+            self._enb.value = 1.0
+            self._motor_running = True
+
+        boost_deadline = time.monotonic() + settings.CONVEYOR_START_BOOST_SEC
+        while time.monotonic() < boost_deadline:
+            if self._cancelled.is_set() or self._detected.is_set():
+                self.stop("시동 중 정지 요청")
+                return
+            time.sleep(0.01)
+
+        with self._lock:
+            if not self._cancelled.is_set() and not self._detected.is_set():
+                self._enb.value = settings.CONVEYOR_SPEED
+                logger.info("[컨베이어] 이동 중 — 속도 %.0f%%", settings.CONVEYOR_SPEED * 100)
+
+    def _correct_position(self) -> None:
+        """Stop, reverse for the calibrated duration, then stop again."""
+        self.stop("위치 보정 준비")
+        if self._cancelled.wait(settings.CONVEYOR_DIRECTION_CHANGE_DELAY_SEC):
+            return
+
+        with self._lock:
+            # 사용자가 제공한 위치 보정 방향: IN3=LOW, IN4=HIGH
+            self._in3.off()
+            self._in4.on()
+            self._enb.value = settings.CONVEYOR_CORRECTION_SPEED
+            self._motor_running = True
+
+        self._cancelled.wait(settings.CONVEYOR_CORRECTION_TIME_SEC)
+        self.stop("위치 보정 완료")
+
+    def move_until_positioned(self) -> bool:
+        """Block until sensor detection, motor stop, and correction complete."""
+        if self._closed:
+            raise RuntimeError("컨베이어 GPIO가 이미 종료되었습니다.")
+        self._cancelled.clear()
+        self._detected.clear()
+        self._start()
+
+        while not self._detected.wait(0.1):
+            if self._cancelled.is_set():
+                return False
+        if self._cancelled.is_set():
+            return False
+
+        self._correct_position()
+        return not self._cancelled.is_set()
+
+    def close(self) -> None:
+        if self._closed:
+            return
+        self._closed = True
+        self.cancel_cycle()
+        self._sensor.close()
+        self._enb.close()
+        self._in3.close()
+        self._in4.close()
+        logger.info("[컨베이어] GPIO 자원 해제 완료")
+
+
+_controller: Optional[ConveyorController] = None
+_controller_lock = threading.Lock()
+
+
+def get_conveyor_controller() -> ConveyorController:
+    global _controller
+    with _controller_lock:
+        if _controller is None:
+            _controller = ConveyorController()
+        return _controller
+
+
+def close_conveyor_controller() -> None:
+    global _controller
+    with _controller_lock:
+        if _controller is not None:
+            _controller.close()
+            _controller = None
+
+
+def cancel_conveyor_cycle() -> None:
+    """Cancel only when the singleton already exists; never initialize GPIO here."""
+    with _controller_lock:
+        if _controller is not None:
+            _controller.cancel_cycle()

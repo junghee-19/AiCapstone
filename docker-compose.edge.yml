@@ -12,9 +12,12 @@ services:
       LABEL_CAPTURE_DIR: /data/label-captures
     ports:
       - "${EDGE_API_PORT:-8000}:8000"
-    #devices:
+    devices:
       # Override CAMERA_DEVICE from the shell or project-root .env when the camera is not /dev/video0.
-    #  - "${CAMERA_DEVICE:-/dev/video0}:${CAMERA_DEVICE:-/dev/video0}"
+      - "${CAMERA_DEVICE:-/dev/video0}:${CAMERA_DEVICE:-/dev/video0}"
+      # gpiozero/lgpio에서 L298N 및 E18-D80NK GPIO 접근에 사용합니다.
+      - "/dev/gpiomem:/dev/gpiomem"
+      - "/dev/gpiochip0:/dev/gpiochip0"
     volumes:
       - ./edge/weights:/app/weights
       - ./edge/captures:/app/captures

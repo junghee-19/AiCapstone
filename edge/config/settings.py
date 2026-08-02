@@ -68,16 +68,24 @@ class Settings(BaseSettings):
     CAMERA_STABLE_ANGLE_DELTA_DEG: float = Field(default=1.5, ge=0.1, le=30.0)
     # 안정 상태 확인 중 프레임 샘플링 주기(초)
     CAMERA_STABLE_SAMPLE_INTERVAL_SEC: float = Field(default=0.2, ge=0.01, le=2.0)
-    # 자동 촬영/검사 루프 활성화 여부
+    # ── 컨베이어 및 센서 기반 자동 검사 ──────────────────────────────────────
+    # 자동 촬영/검사 활성화 여부. 자동 모드는 카메라 폴링 없이 GPIO 센서로 시작한다.
     AUTO_INSPECTION_ENABLED: bool = Field(default=True)
-    # 자동 루프에서 PCB가 없을 때 카메라를 다시 확인하는 주기(초)
-    AUTO_INSPECTION_IDLE_POLL_SEC: float = Field(default=0.5, ge=0.05, le=10.0)
+    CONVEYOR_IN3_PIN: int = Field(default=23, ge=0, le=27)
+    CONVEYOR_IN4_PIN: int = Field(default=24, ge=0, le=27)
+    CONVEYOR_ENB_PIN: int = Field(default=18, ge=0, le=27)
+    CONVEYOR_SENSOR_PIN: int = Field(default=17, ge=0, le=27)
+    CONVEYOR_PWM_FREQUENCY: int = Field(default=1000, ge=10, le=50000)
+    CONVEYOR_SPEED: float = Field(default=0.7, ge=0.0, le=1.0)
+    CONVEYOR_START_BOOST_SEC: float = Field(default=0.2, ge=0.0, le=5.0)
+    CONVEYOR_SENSOR_BOUNCE_SEC: float = Field(default=0.05, ge=0.0, le=1.0)
+    CONVEYOR_DIRECTION_CHANGE_DELAY_SEC: float = Field(default=0.2, ge=0.0, le=5.0)
+    CONVEYOR_CORRECTION_SPEED: float = Field(default=0.5, ge=0.0, le=1.0)
+    CONVEYOR_CORRECTION_TIME_SEC: float = Field(default=0.087, ge=0.0, le=5.0)
     # 검사 결과 화면을 터치스크린에 유지하는 시간(초). 이후 자동으로 라이브 화면으로 복귀한다.
     AUTO_RESULT_DISPLAY_SEC: float = Field(default=4.0, ge=1.0, le=30.0)
     # 결과 화면 복귀 후 다음 자동 촬영까지 최소 대기 시간(초)
     AUTO_CAPTURE_COOLDOWN_SEC: float = Field(default=5.0, ge=0.0, le=60.0)
-    # PCB가 촬영 가능 위치에 들어온 뒤 이 시간만큼 유지되면 실제 촬영/검사를 시작한다.
-    AUTO_CAPTURE_HOLD_SEC: float = Field(default=5.0, ge=0.0, le=30.0)
     # 자동 촬영 진입 조건: 이 개수 이상의 피듀셜이 보이면 PCB가 촬영 영역에 들어온 것으로 본다.
     PCB_CAPTURE_MIN_FIDUCIALS: int = Field(default=2, ge=1, le=4)
     # 자동 촬영 기준 위치. fiducial 2개의 중점이 이 normalized 좌표 주변에 들어오면 촬영 가능.
@@ -95,7 +103,7 @@ class Settings(BaseSettings):
     PCB_GUIDE_BOX_WIDTH_RATIO: float = Field(default=0.46, gt=0.01, le=1.0)
     PCB_GUIDE_BOX_HEIGHT_RATIO: float = Field(default=0.60, gt=0.01, le=1.0)
     # Pi 터치스크린 라이브 스트림에 촬영 가이드/피듀셜 트래킹 오버레이 표시
-    TOUCH_GUIDE_OVERLAY_ENABLED: bool = Field(default=True)
+    TOUCH_GUIDE_OVERLAY_ENABLED: bool = Field(default=False)
     # 오버레이용 피듀셜 YOLO 실행 주기(초). 매 프레임 추론하지 않도록 제한한다.
     TOUCH_GUIDE_DETECTION_INTERVAL_SEC: float = Field(default=0.5, ge=0.1, le=5.0)
 
