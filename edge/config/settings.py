@@ -83,6 +83,8 @@ class Settings(BaseSettings):
     CONVEYOR_DIRECTION_CHANGE_DELAY_SEC: float = Field(default=0.2, ge=0.0, le=5.0)
     CONVEYOR_CORRECTION_SPEED: float = Field(default=0.5, ge=0.0, le=1.0)
     CONVEYOR_CORRECTION_TIME_SEC: float = Field(default=0.087, ge=0.0, le=5.0)
+    # 센서 정지와 위치 보정 후 기판 진동이 가라앉을 때까지 촬영 전 대기
+    CONVEYOR_CAMERA_SETTLE_SEC: float = Field(default=0.5, ge=0.0, le=5.0)
     # 검사 결과 화면을 터치스크린에 유지하는 시간(초). 이후 자동으로 라이브 화면으로 복귀한다.
     AUTO_RESULT_DISPLAY_SEC: float = Field(default=4.0, ge=1.0, le=30.0)
     # 결과 화면 복귀 후 다음 자동 촬영까지 최소 대기 시간(초)

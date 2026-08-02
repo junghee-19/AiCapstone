@@ -242,7 +242,16 @@ async def _auto_inspect_loop() -> None:
                 continue
 
             state = get_touchscreen_state()
-            await state.set_busy("PCB 감지 및 위치 보정 완료 — 촬영·검사 중...")
+            await state.set_busy("PCB 위치 보정 완료 — 촬영 대기 중...")
+            if settings.CONVEYOR_CAMERA_SETTLE_SEC > 0:
+                logger.info(
+                    "[자동검사] 촬영 전 안정화 대기 — %.2f초",
+                    settings.CONVEYOR_CAMERA_SETTLE_SEC,
+                )
+                await asyncio.sleep(settings.CONVEYOR_CAMERA_SETTLE_SEC)
+            if not _auto_running:
+                continue
+            await state.set_busy("PCB 촬영·검사 중...")
             async with _trigger_lock:
                 packet = await asyncio.to_thread(run_sensor_triggered_inspection_pipeline)
             if packet is not None:
