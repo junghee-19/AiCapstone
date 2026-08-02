@@ -18,8 +18,9 @@ class ConveyorController:
 
     def __init__(self) -> None:
         try:
+            import lgpio
             from gpiozero import Button, DigitalOutputDevice, PWMOutputDevice
-            from gpiozero.pins.lgpio import LGPIOFactory
+            from gpiozero.pins.lgpio import LGPIOFactory, LGPIOPin
         except ImportError as exc:
             raise RuntimeError(
                 "gpiozero 또는 lgpio가 설치되지 않아 컨베이어를 초기화할 수 없습니다."
@@ -39,7 +40,13 @@ class ConveyorController:
         errors: list[str] = []
         for chip in self._gpio_chip_candidates():
             try:
-                factory = LGPIOFactory(chip=chip)
+                # gpiozero 2.0.1은 Pi 5에서 전달한 chip 번호를 revision 기반 값으로
+                # 다시 덮어쓰는 버그가 있다. 베이스 초기화 후 lgpio를 직접 열어 우회한다.
+                factory = LGPIOFactory.__new__(LGPIOFactory)
+                LGPIOFactory.__bases__[0].__init__(factory)
+                factory._handle = lgpio.gpiochip_open(chip)
+                factory._chip = chip
+                factory.pin_class = LGPIOPin
                 self._pin_factory = factory
                 self._in3 = DigitalOutputDevice(
                     settings.CONVEYOR_IN3_PIN, initial_value=False, pin_factory=factory
@@ -100,7 +107,18 @@ class ConveyorController:
             # Pi 5 RP1 또는 이전 Pi의 SoC pinctrl을 우선한다.
             preferred = "rp1" in label or "pinctrl-bcm" in label
             chips.append((chip, preferred))
-        return [chip for chip, _ in sorted(chips, key=lambda item: (not item[1], item[0]))]
+        # Pi 4 및 최신 Pi 5 커널은 chip0, 이전 Pi 5 커널은 chip4가 40핀 헤더다.
+        # 그 뒤에만 label 기반 후보와 보조 컨트롤러를 시도한다.
+        return [
+            chip
+            for chip, _ in sorted(
+                chips,
+                key=lambda item: (
+                    0 if item[0] == 0 else 1 if item[0] == 4 else 2 if item[1] else 3,
+                    item[0],
+                ),
+            )
+        ]
 
     def _close_gpio_devices(self) -> None:
         for name in ("_sensor", "_enb", "_in3", "_in4"):
