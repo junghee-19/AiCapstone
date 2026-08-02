@@ -166,8 +166,17 @@ body[data-edge="offline"] .connection-pill .dot { background: var(--fail); }
   box-shadow: 0 16px 34px rgba(34, 197, 94, 0.16);
 }
 
+.manual-action {
+  min-height: 64px;
+  border: 1px solid rgba(56, 189, 248, 0.32);
+  border-radius: 8px;
+  background: var(--soft-cyan);
+  color: #075985;
+  font-size: 22px;
+  font-weight: 900;
+}
+
 .dataset-action {
-  grid-column: 1 / -1;
   min-height: 54px;
   display: flex;
   align-items: center;
@@ -186,7 +195,13 @@ body[data-edge="offline"] .connection-pill .dot { background: var(--fail); }
   background: #dcfce7;
 }
 
+.manual-action:active {
+  transform: translateY(2px);
+  background: #bae6fd;
+}
+
 .primary-action:disabled,
+.manual-action:disabled,
 .stop-action:disabled,
 .floating-stop:disabled {
   opacity: 0.72;

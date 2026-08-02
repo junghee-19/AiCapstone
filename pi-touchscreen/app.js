@@ -10,6 +10,7 @@
   const serverUrl = document.getElementById('server-url')
   const autoState = document.getElementById('auto-state')
   const startAutoButton = document.getElementById('start-auto')
+  const manualCaptureButton = document.getElementById('capture-manual')
   const stopAutoLiveButton = document.getElementById('stop-auto-live')
   const stopAutoFloatingButton = document.getElementById('stop-auto-floating')
   const liveBadgeText = document.getElementById('live-badge-text')
@@ -131,8 +132,32 @@
 
   // ── 로컬 제어 버튼 ─────────────────────────────────────────────────────
   startAutoButton?.addEventListener('click', () => startAutoInspection())
+  manualCaptureButton?.addEventListener('click', () => captureManualInspection())
   stopAutoLiveButton?.addEventListener('click', () => stopAutoInspection())
   stopAutoFloatingButton?.addEventListener('click', () => stopAutoInspection())
+
+  async function captureManualInspection() {
+    if (actionInFlight || autoRunning) return
+    actionInFlight = true
+    clearResultCountdown()
+    setButtonBusy(manualCaptureButton, true, '촬영 중...')
+    startAutoButton.disabled = true
+    try {
+      const res = await fetch('/edge/inspect/trigger', { method: 'POST' })
+      if (!res.ok) {
+        const errorBody = await res.json().catch(() => null)
+        throw new Error(errorBody?.detail || '수동 촬영에 실패했습니다.')
+      }
+    } catch (err) {
+      console.warn('[touch] 수동 촬영 실패:', err)
+      edgeStatusText.textContent = err instanceof Error ? err.message : '촬영 실패'
+      body.dataset.edge = edgeOnline ? 'online' : 'offline'
+    } finally {
+      setButtonBusy(manualCaptureButton, false, '수동 촬영')
+      startAutoButton.disabled = false
+      actionInFlight = false
+    }
+  }
 
   async function startAutoInspection() {
     if (actionInFlight) return
@@ -218,6 +243,7 @@
       cooldownRemainingSeconds = Number(autoResult.value.cooldown_remaining_seconds || 0)
       captureHoldRemainingSeconds = Number(autoResult.value.capture_hold_remaining_seconds || 0)
       body.dataset.auto = autoRunning ? 'running' : 'stopped'
+      if (manualCaptureButton) manualCaptureButton.disabled = autoRunning || actionInFlight
       if (autoState) {
         autoState.textContent = autoRunning
           ? statusTextForAuto(autoResult.value)
@@ -230,6 +256,7 @@
       cooldownRemainingSeconds = 0
       captureHoldRemainingSeconds = 0
       body.dataset.auto = 'stopped'
+      if (manualCaptureButton) manualCaptureButton.disabled = actionInFlight
       if (autoState) autoState.textContent = '상태 확인 실패'
       updateLiveBadge(null)
       setLiveStreamEnabled(false)

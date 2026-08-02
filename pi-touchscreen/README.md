@@ -17,12 +17,13 @@ pi-touchscreen/
 2. 브라우저(키오스크 모드)가 `http://localhost:8000/touch` 를 연다
 3. `app.js` 가 `EventSource('/touch/events')` 로 상태(SSE) 구독
 4. HOME 화면에서 로컬 서버 상태와 중앙 서버 URL 확인
-5. `자동 검사 시작` 터치 → `/edge/inspect/auto/start` 호출
-6. 자동 검사 실행 중에는 LIVE 화면과 `검사 중지` 버튼 표시
-7. PCB가 촬영 영역에 들어오면 BUSY 화면, 검사 완료 → RESULT 화면
-8. RESULT 화면은 카운트다운 후 자동으로 LIVE 화면에 복귀
-9. 복귀 후 촬영 쿨타임 동안 좌측 상단 배지를 `대기중...`으로 표시
-10. `검사 중지` 터치 → `/edge/inspect/auto/stop` 호출 후 HOME 복귀
+5. `수동 촬영` 터치 → `/edge/inspect/trigger`를 호출해 즉시 한 번 촬영·검사
+6. `자동 검사 시작` 터치 → `/edge/inspect/auto/start` 호출
+7. 자동 검사 실행 중에는 LIVE 화면과 `검사 중지` 버튼 표시
+8. PCB가 촬영 영역에 들어오면 BUSY 화면, 검사 완료 → RESULT 화면
+9. RESULT 화면은 카운트다운 후 자동으로 이전 검사 모드 화면에 복귀
+10. 자동 검사 복귀 후 촬영 쿨타임 동안 좌측 상단 배지를 `대기중...`으로 표시
+11. `검사 중지` 터치 → `/edge/inspect/auto/stop` 호출 후 HOME 복귀
 
 ## edge 와의 관계
 
