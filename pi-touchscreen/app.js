@@ -166,12 +166,16 @@
     setButtonBusy(startAutoButton, true, '시작 중...')
     try {
       const res = await fetch('/edge/inspect/auto/start?interval=5', { method: 'POST' })
-      if (!res.ok) throw new Error(await res.text())
+      if (!res.ok) {
+        const errorBody = await res.json().catch(() => null)
+        throw new Error(errorBody?.detail || `자동 검사 시작 실패 (${res.status})`)
+      }
       await refreshControlStatus()
       setLiveStreamEnabled(true)
     } catch (err) {
       console.warn('[touch] 자동 검사 시작 실패:', err)
-      edgeStatusText.textContent = '시작 실패'
+      edgeStatusText.textContent = err instanceof Error ? err.message : '시작 실패'
+      edgeStatusText.title = err instanceof Error ? err.message : ''
       body.dataset.edge = edgeOnline ? 'online' : 'offline'
     } finally {
       setButtonBusy(startAutoButton, false, '자동 검사 시작')

@@ -1156,6 +1156,9 @@ async def auto_inspect_start(
         raise HTTPException(status_code=400, detail=str(e)) from e
     except RuntimeError as e:
         raise HTTPException(status_code=503, detail=str(e)) from e
+    except Exception as e:
+        logger.exception("[자동검사] 컨베이어 시작 중 예상하지 못한 오류")
+        raise HTTPException(status_code=503, detail=f"컨베이어 시작 실패: {e}") from e
     if not status.get("enabled", True):
         return {"message": "자동 검사는 현재 임시 비활성화 상태입니다. 수동 검사만 사용할 수 있습니다."}
     if before["running"]:

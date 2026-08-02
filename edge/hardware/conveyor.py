@@ -165,7 +165,11 @@ def get_conveyor_controller() -> ConveyorController:
     global _controller
     with _controller_lock:
         if _controller is None:
-            _controller = ConveyorController()
+            try:
+                _controller = ConveyorController()
+            except Exception as exc:
+                logger.exception("[컨베이어] GPIO 초기화 실패")
+                raise RuntimeError(f"컨베이어 GPIO 초기화 실패: {exc}") from exc
         return _controller
 
 
