@@ -52,6 +52,9 @@ async def serve_dataset() -> FileResponse:
 @router.post("/dismiss", summary="결과 화면 닫고 라이브 화면으로 복귀")
 async def dismiss_result() -> dict:
     """터치스크린에서 RESULT 화면을 탭하면 호출 — IDLE 로 전환해 라이브 카메라 표시."""
+    from runtime.inspection_control import acknowledge_failed_inspection
+
+    acknowledge_failed_inspection()
     await get_touchscreen_state().set_idle()
     return {"ok": True, "status": "IDLE"}
 

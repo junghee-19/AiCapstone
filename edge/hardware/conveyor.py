@@ -212,6 +212,29 @@ class ConveyorController:
         self._cancelled.wait(settings.CONVEYOR_CORRECTION_TIME_SEC)
         self.stop("위치 보정 완료")
 
+    def move_to_reject_position(self) -> bool:
+        """Move a failed PCB backward to the operator inspection position."""
+        if self._closed or self._cancelled.is_set():
+            return False
+        self.stop("불량 기판 배출 준비")
+        if self._cancelled.wait(settings.CONVEYOR_DIRECTION_CHANGE_DELAY_SEC):
+            return False
+
+        with self._lock:
+            # 위치 보정과 같은 후진 방향으로 약 17cm 이동한다.
+            self._in3.off()
+            self._in4.on()
+            self._enb.value = settings.CONVEYOR_REJECT_SPEED
+            self._motor_running = True
+        logger.info(
+            "[컨베이어] 불량 기판 후진 — 속도 %.0f%%, %.3f초",
+            settings.CONVEYOR_REJECT_SPEED * 100,
+            settings.CONVEYOR_REJECT_TIME_SEC,
+        )
+        self._cancelled.wait(settings.CONVEYOR_REJECT_TIME_SEC)
+        self.stop("불량 기판 작업자 확인 위치 도착")
+        return not self._cancelled.is_set()
+
     def move_until_positioned(self) -> bool:
         """Block until sensor detection, motor stop, and correction complete."""
         if self._closed:

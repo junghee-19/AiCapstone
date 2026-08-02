@@ -16,6 +16,7 @@ _auto_interval: float = 5.0
 _auto_task: Optional[asyncio.Task[None]] = None
 _auto_cooldown_until: float = 0.0
 _trigger_lock = asyncio.Lock()
+_failed_inspection_ack = asyncio.Event()
 AUTO_INSPECTION_ENABLED: bool = settings.AUTO_INSPECTION_ENABLED
 
 
@@ -96,7 +97,13 @@ def auto_status() -> dict[str, Any]:
         "capture_hold_remaining_seconds": 0.0,
         "capture_candidate_active": False,
         "result_display_seconds": settings.AUTO_RESULT_DISPLAY_SEC,
+        "waiting_for_fail_ack": _auto_running and not _failed_inspection_ack.is_set(),
     }
+
+
+def acknowledge_failed_inspection() -> None:
+    """Allow the conveyor to resume after the operator reviewed a FAIL result."""
+    _failed_inspection_ack.set()
 
 
 async def trigger_inspection_once(stage2_source_mode: Optional[str] = None) -> InspectionPacket:
@@ -198,6 +205,7 @@ async def start_auto_inspection(interval: float = 5.0) -> dict[str, Any]:
     from hardware.conveyor import get_conveyor_controller
     get_conveyor_controller()
     _auto_running = True
+    _failed_inspection_ack.set()
     _auto_cooldown_until = 0.0
     _auto_interval = float(interval)
     _auto_task = asyncio.create_task(_auto_inspect_loop(), name="edge-sensor-inspection")
@@ -211,6 +219,7 @@ async def stop_auto_inspection() -> dict[str, Any]:
     global _auto_cooldown_until
 
     _auto_running = False
+    _failed_inspection_ack.set()
     _auto_cooldown_until = 0.0
     from hardware.conveyor import cancel_conveyor_cycle
     cancel_conveyor_cycle()
@@ -255,18 +264,30 @@ async def _auto_inspect_loop() -> None:
             async with _trigger_lock:
                 packet = await asyncio.to_thread(run_sensor_triggered_inspection_pipeline)
             if packet is not None:
-                await _notify_result(packet)
-                _auto_cooldown_until = (
-                    time.monotonic()
-                    + settings.AUTO_RESULT_DISPLAY_SEC
-                    + settings.AUTO_CAPTURE_COOLDOWN_SEC
-                )
-                wait_seconds = max(
-                    _auto_interval,
-                    settings.AUTO_RESULT_DISPLAY_SEC + settings.AUTO_CAPTURE_COOLDOWN_SEC,
-                )
-                logger.info("[자동검사] 검사 완료 — 다음 이송까지 %.1f초 대기", wait_seconds)
-                await asyncio.sleep(wait_seconds)
+                result = packet.result.value if hasattr(packet.result, "value") else str(packet.result)
+                if result == "FAIL":
+                    _failed_inspection_ack.clear()
+                    await state.set_busy("결함 검출 — 기판 확인 위치로 이동 중...")
+                    moved = await asyncio.to_thread(conveyor.move_to_reject_position)
+                    if not moved or not _auto_running:
+                        continue
+                    await _notify_result(packet)
+                    logger.info("[자동검사] FAIL 확인 대기 — 화면 터치 시 다음 이송 시작")
+                    await _failed_inspection_ack.wait()
+                    if not _auto_running:
+                        continue
+                    logger.info("[자동검사] 작업자 확인 완료 — 다음 PCB 이송 시작")
+                else:
+                    # PASS/SKIPPED는 결과 표시 후 작업자 터치 없이 다음 PCB로 진행한다.
+                    await _notify_result(packet)
+                    wait_seconds = max(_auto_interval, settings.AUTO_RESULT_DISPLAY_SEC)
+                    _auto_cooldown_until = time.monotonic() + wait_seconds
+                    logger.info(
+                        "[자동검사] %s — 다음 이송까지 %.1f초 대기",
+                        result,
+                        wait_seconds,
+                    )
+                    await asyncio.sleep(wait_seconds)
                 continue
             await state.set_idle()
         except asyncio.CancelledError:

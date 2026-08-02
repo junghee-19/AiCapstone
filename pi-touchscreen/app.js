@@ -336,11 +336,11 @@
   function startResultCountdown(result) {
     clearResultCountdown()
 
-    // FAIL 결과는 자동으로 넘어가지 않고, 터치해야 라이브 화면으로 복귀한다.
+    // FAIL 결과는 자동으로 넘어가지 않고, 작업자 확인 터치 후 다음 이송을 시작한다.
     if (result === 'FAIL') {
       if (resultCountdown) resultCountdown.style.display = 'grid'
       if (resultCountdownText) {
-        resultCountdownText.textContent = '화면을 터치하면 라이브 화면으로 돌아갑니다'
+        resultCountdownText.textContent = '기판 확인 후 화면을 터치하면 다음 이송을 시작합니다'
       }
       if (resultCountdownFill) {
         resultCountdownFill.style.transform = 'scaleX(1)'

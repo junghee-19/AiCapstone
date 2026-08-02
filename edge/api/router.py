@@ -358,6 +358,8 @@ async def get_status() -> dict[str, Any]:
                 "correction_speed": settings.CONVEYOR_CORRECTION_SPEED,
                 "correction_time_sec": settings.CONVEYOR_CORRECTION_TIME_SEC,
                 "camera_settle_sec": settings.CONVEYOR_CAMERA_SETTLE_SEC,
+                "reject_speed": settings.CONVEYOR_REJECT_SPEED,
+                "reject_time_sec": settings.CONVEYOR_REJECT_TIME_SEC,
             },
             "pcb_guide_box": {
                 "width_ratio": settings.PCB_GUIDE_BOX_WIDTH_RATIO,
