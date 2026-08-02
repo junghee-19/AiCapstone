@@ -75,6 +75,7 @@ class Settings(BaseSettings):
     CONVEYOR_IN4_PIN: int = Field(default=24, ge=0, le=27)
     CONVEYOR_ENB_PIN: int = Field(default=18, ge=0, le=27)
     CONVEYOR_SENSOR_PIN: int = Field(default=17, ge=0, le=27)
+    CONVEYOR_GPIO_CHIP: Optional[int] = Field(default=None, ge=0)
     CONVEYOR_PWM_FREQUENCY: int = Field(default=1000, ge=10, le=50000)
     CONVEYOR_SPEED: float = Field(default=0.7, ge=0.0, le=1.0)
     CONVEYOR_START_BOOST_SEC: float = Field(default=0.2, ge=0.0, le=5.0)
@@ -216,7 +217,7 @@ class Settings(BaseSettings):
             return None
         return v
 
-    @field_validator("CAMERA_DEVICE", mode="before")
+    @field_validator("CAMERA_DEVICE", "CONVEYOR_GPIO_CHIP", mode="before")
     @classmethod
     def _empty_camera_device_to_none(cls, v: object) -> object:
         if v is None:

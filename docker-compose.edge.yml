@@ -12,11 +12,11 @@ services:
       LABEL_CAPTURE_DIR: /data/label-captures
     ports:
       - "${EDGE_API_PORT:-8000}:8000"
+    # Raspberry Pi GPIO character device 접근. gpiochip 번호는 커널에 따라 0/4로 달라질 수 있다.
+    privileged: true
     devices:
       # Override CAMERA_DEVICE from the shell or project-root .env when the camera is not /dev/video0.
       - "${CAMERA_DEVICE:-/dev/video0}:${CAMERA_DEVICE:-/dev/video0}"
-      # gpiozero/lgpio에서 L298N 및 E18-D80NK GPIO 접근에 사용합니다.
-      - "${GPIO_CHIP_DEVICE:-/dev/gpiochip0}:/dev/gpiochip0"
     volumes:
       - ./edge/weights:/app/weights
       - ./edge/captures:/app/captures

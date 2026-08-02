@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import logging
+from pathlib import Path
 import threading
 import time
 from typing import Optional
@@ -29,32 +30,46 @@ class ConveyorController:
         self._cancelled = threading.Event()
         self._closed = False
         self._motor_running = False
-        # Docker에서는 gpiozero가 /proc의 Pi 보드 정보를 자동 판별하지 못할 수 있다.
-        # Compose가 실제 GPIO chip을 /dev/gpiochip0으로 매핑하므로 factory를 명시한다.
-        self._pin_factory = LGPIOFactory(chip=0)
+        self._pin_factory = None
+        self._in3 = None
+        self._in4 = None
+        self._enb = None
+        self._sensor = None
 
-        self._in3 = DigitalOutputDevice(
-            settings.CONVEYOR_IN3_PIN,
-            initial_value=False,
-            pin_factory=self._pin_factory,
-        )
-        self._in4 = DigitalOutputDevice(
-            settings.CONVEYOR_IN4_PIN,
-            initial_value=False,
-            pin_factory=self._pin_factory,
-        )
-        self._enb = PWMOutputDevice(
-            settings.CONVEYOR_ENB_PIN,
-            frequency=settings.CONVEYOR_PWM_FREQUENCY,
-            initial_value=0,
-            pin_factory=self._pin_factory,
-        )
-        self._sensor = Button(
-            settings.CONVEYOR_SENSOR_PIN,
-            pull_up=True,
-            bounce_time=settings.CONVEYOR_SENSOR_BOUNCE_SEC,
-            pin_factory=self._pin_factory,
-        )
+        errors: list[str] = []
+        for chip in self._gpio_chip_candidates():
+            try:
+                factory = LGPIOFactory(chip=chip)
+                self._pin_factory = factory
+                self._in3 = DigitalOutputDevice(
+                    settings.CONVEYOR_IN3_PIN, initial_value=False, pin_factory=factory
+                )
+                self._in4 = DigitalOutputDevice(
+                    settings.CONVEYOR_IN4_PIN, initial_value=False, pin_factory=factory
+                )
+                self._enb = PWMOutputDevice(
+                    settings.CONVEYOR_ENB_PIN,
+                    frequency=settings.CONVEYOR_PWM_FREQUENCY,
+                    initial_value=0,
+                    pin_factory=factory,
+                )
+                self._sensor = Button(
+                    settings.CONVEYOR_SENSOR_PIN,
+                    pull_up=True,
+                    bounce_time=settings.CONVEYOR_SENSOR_BOUNCE_SEC,
+                    pin_factory=factory,
+                )
+                logger.info("[컨베이어] /dev/gpiochip%d 사용", chip)
+                break
+            except Exception as exc:
+                errors.append(f"gpiochip{chip}: {exc}")
+                self._close_gpio_devices()
+
+        if self._pin_factory is None or self._sensor is None:
+            available = ", ".join(p.name for p in Path("/dev").glob("gpiochip*")) or "없음"
+            raise RuntimeError(
+                f"사용 가능한 GPIO chip을 열지 못했습니다 (장치: {available}; 오류: {'; '.join(errors)})"
+            )
         self._sensor.when_pressed = self._object_detected
         self._sensor.when_released = self._object_cleared
 
@@ -65,6 +80,43 @@ class ConveyorController:
             settings.CONVEYOR_ENB_PIN,
             settings.CONVEYOR_SENSOR_PIN,
         )
+
+    @staticmethod
+    def _gpio_chip_candidates() -> list[int]:
+        if settings.CONVEYOR_GPIO_CHIP is not None:
+            return [settings.CONVEYOR_GPIO_CHIP]
+
+        chips: list[tuple[int, bool]] = []
+        for device in Path("/dev").glob("gpiochip*"):
+            suffix = device.name.removeprefix("gpiochip")
+            if not suffix.isdigit():
+                continue
+            chip = int(suffix)
+            label_path = Path("/sys/class/gpio") / device.name / "label"
+            try:
+                label = label_path.read_text(encoding="utf-8").strip().lower()
+            except OSError:
+                label = ""
+            # Pi 5 RP1 또는 이전 Pi의 SoC pinctrl을 우선한다.
+            preferred = "rp1" in label or "pinctrl-bcm" in label
+            chips.append((chip, preferred))
+        return [chip for chip, _ in sorted(chips, key=lambda item: (not item[1], item[0]))]
+
+    def _close_gpio_devices(self) -> None:
+        for name in ("_sensor", "_enb", "_in3", "_in4"):
+            device = getattr(self, name, None)
+            if device is not None:
+                try:
+                    device.close()
+                except Exception:
+                    pass
+                setattr(self, name, None)
+        if self._pin_factory is not None:
+            try:
+                self._pin_factory.close()
+            except Exception:
+                pass
+            self._pin_factory = None
 
     @property
     def sensor_pressed(self) -> bool:
@@ -164,11 +216,7 @@ class ConveyorController:
             return
         self._closed = True
         self.cancel_cycle()
-        self._sensor.close()
-        self._enb.close()
-        self._in3.close()
-        self._in4.close()
-        self._pin_factory.close()
+        self._close_gpio_devices()
         logger.info("[컨베이어] GPIO 자원 해제 완료")
 
 
